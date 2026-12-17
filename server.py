@@ -45,6 +45,32 @@ def fetch(host,path,params):
     else:
         raise ValueError("未允许的行情域名")
     params = {**params, "ut": "bd1d9ddb04089700cf9c27f6f7426281"}
+    cn_url = os.getenv("CN_RELAY_BASE_URL", "").strip().rstrip("/")
+    if cn_url:
+        from urllib.parse import urlsplit
+        u = urlsplit(cn_url)
+        if u.scheme != "https" or not u.netloc or u.username or u.password or u.query or u.fragment:
+            raise RuntimeError("CN_RELAY_BASE_URL 必须是纯 HTTPS 服务根地址")
+        token = os.getenv("CN_RELAY_TOKEN", "")
+        if len(token) < 24:
+            raise RuntimeError("CN_RELAY_TOKEN 未设置或长度不足24字符")
+        route = {"push2.eastmoney.com": "/v1/quote",
+                 "push2his.eastmoney.com": "/v1/kline"}.get(host)
+        if not route:
+            raise ValueError("代理仅允许报价与K线")
+        try:
+            with httpx.Client(timeout=httpx.Timeout(15, connect=5), follow_redirects=False) as client:
+                response = client.get(cn_url + route, params=params,
+                    headers={"Authorization": "Bearer " + token, "Accept": "application/json"})
+                response.raise_for_status()
+                payload = response.json()
+            if payload.get("rc") != 0 or not isinstance(payload.get("data"), dict):
+                raise ValueError("国内代理未返回有效行情")
+            result = payload["data"]
+            result["_source_host"] = "cn-relay:" + str(payload.get("source_host", "eastmoney"))
+            return result
+        except (httpx.HTTPError, ValueError, TypeError) as ex:
+            raise RuntimeError("中国大陆行情代理请求失败：" + str(ex)[:190]) from ex
     issues = []
     with httpx.Client(timeout=httpx.Timeout(8,connect=4),follow_redirects=False,headers=HEADERS) as client:
         for target in hosts:
