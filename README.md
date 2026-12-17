@@ -1,5 +1,17 @@
 # 东方财富 A股/ETF 行情 MCP
 
+## Windows 本机使用（推荐，无 Cloudflare）
+
+当前 Windows 客户端通过**出站 HTTPS**主动连接 Render，不需要 Cloudflare Quick Tunnel、固定 IP 或路由器端口映射。
+
+1. [下载最新版完整 ZIP](https://github.com/itsmeatna/eastmoney-chatgpt-mcp/archive/refs/heads/main.zip)，解压后双击 `run_local_relay.cmd`。
+2. 在 Render 服务 Environment 中填写启动窗口显示的唯一变量 `REVERSE_RELAY_TOKEN`，保存并部署。
+3. 启动窗口出现 `CONNECTED!` 后，在 ChatGPT 中查询 `get_quote("002242")`。
+
+**不要分享 REVERSE_RELAY_TOKEN；电脑关机后不能获取新报价。**
+[详细使用说明](WINDOWS_NO_TUNNEL.md)。
+
+
 用于查询A股/ETF公开行情：最新报价、日K/周K/月K、均线/RSI/MACD、资金流和多股票比较。**只读，不包含自动交易。**
 
 ## 直接部署至 Render
