@@ -16,6 +16,29 @@ $relayStderr = Join-Path $state "relay-stderr.log"
 $tunnelStdout = Join-Path $state "tunnel-stdout.log"
 $tunnelStderr = Join-Path $state "tunnel-stderr.log"
 
+# Cloudflared keeps log files open. File.ReadAllText() uses non-sharing access on
+# Windows PowerShell 5.1 and fails while the child process is writing.
+function Read-SharedText([string]$Path) {
+    if (-not [System.IO.File]::Exists($Path)) { return "" }
+    $handle = $null
+    $reader = $null
+    try {
+        $handle = [System.IO.File]::Open(
+            $Path,
+            [System.IO.FileMode]::Open,
+            [System.IO.FileAccess]::Read,
+            [System.IO.FileShare]::ReadWrite
+        )
+        $reader = New-Object System.IO.StreamReader($handle, [System.Text.Encoding]::UTF8, $true)
+        return $reader.ReadToEnd()
+    } catch [System.IO.IOException] {
+        return ""
+    } finally {
+        if ($null -ne $reader) { $reader.Dispose() }
+        elseif ($null -ne $handle) { $handle.Dispose() }
+    }
+}
+
 $relay = $null
 $tunnel = $null
 Push-Location $repo
@@ -101,8 +124,8 @@ try {
     for ($i=0; $i -lt 60; $i++) {
         if ($tunnel.HasExited) { throw "cloudflared exited. Read: $tunnelStderr" }
         $logs = ""
-        if (Test-Path $tunnelStderr) { $logs += [System.IO.File]::ReadAllText($tunnelStderr) }
-        if (Test-Path $tunnelStdout) { $logs += [System.IO.File]::ReadAllText($tunnelStdout) }
+        $logs += Read-SharedText $tunnelStderr
+        $logs += Read-SharedText $tunnelStdout
         $match = [regex]::Match($logs,"https://[a-z0-9-]+\.trycloudflare\.com")
         if ($match.Success) { $publicUrl = $match.Value; break }
         Start-Sleep -Seconds 1
