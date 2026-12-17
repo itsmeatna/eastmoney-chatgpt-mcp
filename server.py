@@ -204,4 +204,14 @@ def get_watchlist_quotes()->dict:
     return compare_quotes(get_watchlist()["codes"][:12])
 
 if __name__=="__main__":
+    # One bounded startup probe allows cloud egress diagnosis without exposing a public debug endpoint.
+    import threading
+    def _probe_upstream():
+        try:
+            q=quote("002242")
+            print("EASTMONEY_UPSTREAM_PROBE success code=002242 source_host=" + str(q.get("source_host")) +
+                  " snapshot_time=" + str(q.get("snapshot_time_shanghai")),flush=True)
+        except Exception as ex:
+            print("EASTMONEY_UPSTREAM_PROBE failed " + str(ex)[:500],flush=True)
+    threading.Thread(target=_probe_upstream,daemon=True).start()
     app.run(transport="streamable-http")
