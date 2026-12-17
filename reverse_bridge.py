@@ -15,6 +15,8 @@ class Pending:
         self.params=params
         self.event=threading.Event()
         self.result=None
+        self.last_delivered=0.0
+        self.delivery_attempts=0
 
 class Broker:
     def __init__(self):
@@ -60,7 +62,18 @@ class Broker:
                 while self.jobs:
                     job_id=self.jobs.popleft()
                     item=self.pending.get(job_id)
-                    if item is not None:
+                    if item is not None and not item.event.is_set():
+                        item.last_delivered=time.monotonic()
+                        item.delivery_attempts+=1
+                        return {"id":job_id,"kind":item.kind,"params":item.params}
+                # A response can be lost between Render and the PC. Reissue
+                # an unacknowledged task with the SAME job ID, at most 5 times.
+                now=time.monotonic()
+                for job_id,item in self.pending.items():
+                    if (not item.event.is_set() and 0<item.delivery_attempts<5
+                            and now-item.last_delivered>=6):
+                        item.last_delivered=now
+                        item.delivery_attempts+=1
                         return {"id":job_id,"kind":item.kind,"params":item.params}
                 remain=deadline-time.monotonic()
                 if remain<=0:
@@ -99,8 +112,14 @@ def fetch_on_local(host,params):
 async def route_poll(request):
     if not authorized(request):
         return JSONResponse({"error":"unauthorized"},status_code=401)
-    job=await asyncio.to_thread(broker.pull,12)
-    return JSONResponse(job) if job is not None else Response(status_code=204)
+    # Do NOT keep an HTTP request open for 12 seconds behind Render's edge.
+    # Immediate, cache-disabled responses tolerate intermediate proxies better.
+    job=broker.pull(0)
+    if job is not None:
+        print("RELAY_DISPATCH kind=%s code=%s" % (
+            job["kind"],str(job["params"].get("secid","?"))[:12]),flush=True)
+        return JSONResponse(job,headers={"Cache-Control":"no-store"})
+    return Response(status_code=204,headers={"Cache-Control":"no-store"})
 
 async def route_result(request):
     if not authorized(request):
@@ -120,4 +139,5 @@ async def route_result(request):
         return JSONResponse({"error":"invalid data"},status_code=400)
     if not broker.finish(job_id,result):
         return JSONResponse({"error":"expired or unknown job"},status_code=404)
+    print("RELAY_RESULT accepted=%s" % bool(result.get("ok")),flush=True)
     return JSONResponse({"accepted":True})
