@@ -35,20 +35,32 @@ def market(code: str):
     return flag+"."+n,n
 
 def fetch(host,path,params):
-    err="unknown"
-    for retry in range(2):
-        try:
-            with httpx.Client(timeout=12,follow_redirects=True,headers=HEADERS) as c:
-                r=c.get("https://"+host+path,params=params)
+    """Try a small, bounded set of Eastmoney mirrors. Never substitute another provider."""
+    if host == "push2.eastmoney.com":
+        hosts = ("push2.eastmoney.com", "push2delay.eastmoney.com",
+                 "1.push2.eastmoney.com", "7.push2.eastmoney.com")
+    elif host == "push2his.eastmoney.com":
+        hosts = ("push2his.eastmoney.com", "1.push2his.eastmoney.com",
+                 "7.push2his.eastmoney.com")
+    else:
+        raise ValueError("未允许的行情域名")
+    params = {**params, "ut": "bd1d9ddb04089700cf9c27f6f7426281"}
+    issues = []
+    with httpx.Client(timeout=httpx.Timeout(8,connect=4),follow_redirects=False,headers=HEADERS) as client:
+        for target in hosts:
+            try:
+                r = client.get("https://" + target + path, params=params)
                 r.raise_for_status()
-                obj=r.json()
-            if obj.get("rc",0)!=0 or not isinstance(obj.get("data"),dict):
-                raise ValueError("上游未提供有效行情数据")
-            return obj["data"]
-        except (httpx.HTTPError,ValueError) as ex:
-            err=str(ex)[:180]
-            if retry==0: time.sleep(.5)
-    raise RuntimeError("东方财富接口暂不可用："+err)
+                obj = r.json()
+                if obj.get("rc", 0) != 0 or not isinstance(obj.get("data"), dict):
+                    raise ValueError("返回非成功或data格式异常")
+                result = obj["data"]
+                result["_source_host"] = target
+                return result
+            except (httpx.HTTPError, ValueError, TypeError) as ex:
+                issues.append(target + ": " + str(ex)[:85])
+                time.sleep(.15)
+    raise RuntimeError("东方财富各节点均不可用：" + "; ".join(issues)[:450])
 
 def number(v):
     if v in (None,"-",""): return None
@@ -88,7 +100,7 @@ def quote(code):
             "amount_yuan":number(d.get("f48")),"volume_raw":number(d.get("f47")),
             "snapshot_time_shanghai":stamp(d.get("f86")),
             "fetched_at_shanghai":datetime.now(SH).isoformat(timespec="seconds"),
-            "source":"东方财富非官方网页接口","warning":"报价快照并不等于已核实的收盘数据"}
+            "source":"东方财富非官方网页接口","source_host":d.get("_source_host"),"warning":"报价快照并不等于已核实的收盘数据"}
 
 def bars(code,limit=100,period="daily",adjust="forward"):
     sec,n=market(code)
