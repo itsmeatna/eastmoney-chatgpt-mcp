@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: eastmoney-chatgpt-mcp
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    autoDeployTrigger: commit
+    envVars:
+      - key: PORT
+        value: 8000
+      - key: WATCHLIST_CODES
+        value: 002242,688347,588170
