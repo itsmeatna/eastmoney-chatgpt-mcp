@@ -35,6 +35,7 @@ class Broker:
                 raise RuntimeError("本机行情客户端队列已满")
             self.pending[job_id]=item
             self.jobs.append(job_id)
+            print("BROKER_SUBMIT kind=%s code=%s pending=%d" % (kind,str(params.get("secid","?"))[:12],len(self.pending)),flush=True)
             self.cv.notify_all()
         if not item.event.wait(timeout):
             with self.cv:
@@ -65,6 +66,7 @@ class Broker:
                     if item is not None and not item.event.is_set():
                         item.last_delivered=time.monotonic()
                         item.delivery_attempts+=1
+                        print("BROKER_PULL kind=%s attempt=%d" % (item.kind,item.delivery_attempts),flush=True)
                         return {"id":job_id,"kind":item.kind,"params":item.params}
                 # A response can be lost between Render and the PC. Reissue
                 # an unacknowledged task with the SAME job ID, at most 5 times.
