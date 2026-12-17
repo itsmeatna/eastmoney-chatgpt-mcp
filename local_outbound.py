@@ -64,7 +64,7 @@ def run():
     headers={"Authorization":"Bearer "+key,"Accept":"application/json"}
     error_count=0
     ready=False
-    with httpx.Client(timeout=httpx.Timeout(35,connect=12),follow_redirects=False,headers=headers) as client:
+    with httpx.Client(timeout=httpx.Timeout(15,connect=8),follow_redirects=False,headers=headers) as client:
         while True:
             try:
                 res=client.get(RENDER+"/relay/poll")
@@ -82,6 +82,7 @@ def run():
                         log("CONNECTED! Waiting for ChatGPT stock requests. Keep this window open.")
                     error_count=0
                     ready=True
+                    time.sleep(2)
                     continue
                 res.raise_for_status()
                 job=res.json()
@@ -93,6 +94,7 @@ def run():
                 if not isinstance(job_id,str) or len(job_id)>100 or kind not in ("quote","kline") or not isinstance(params,dict):
                     log("Unexpected Render task; rejected.")
                     continue
+                log("RECEIVED "+kind+" task for "+str(params.get("secid","?"))[:12])
                 try:
                     clean=validate(kind,urlencode(params))
                     result={"ok":True,"payload":query_eastmoney(kind,clean)}
@@ -100,11 +102,25 @@ def run():
                 except Exception as exc:
                     result={"ok":False,"error":str(exc)[:250]}
                     log("Eastmoney error: "+str(exc)[:150])
-                sent=client.post(RENDER+"/relay/result",json={"id":job_id,"result":result})
-                if sent.status_code==404:
-                    log("Job expired in Render; skipping.")
-                else:
-                    sent.raise_for_status()
+                delivered=False
+                for attempt in range(4):
+                    try:
+                        sent=client.post(RENDER+"/relay/result",
+                            json={"id":job_id,"result":result},timeout=12)
+                        if sent.status_code==404:
+                            # Retry-safe: already accepted, timed out, or expired.
+                            log("Result no longer pending on Render (404).")
+                            delivered=True
+                            break
+                        sent.raise_for_status()
+                        log("RESULT SENT to Render ("+kind+").")
+                        delivered=True
+                        break
+                    except (httpx.HTTPError,ValueError) as post_error:
+                        log("Result delivery retry "+str(attempt+1)+"/4: "+str(post_error)[:140])
+                        time.sleep(1+attempt)
+                if not delivered:
+                    raise RuntimeError("Failed to deliver task result to Render after four tries")
                 error_count=0
                 ready=True
             except (httpx.HTTPError,ValueError,RuntimeError) as exc:
