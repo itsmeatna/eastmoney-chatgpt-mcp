@@ -29,7 +29,7 @@ function Read-SharedText([string]$Path) {
             [System.IO.FileAccess]::Read,
             [System.IO.FileShare]::ReadWrite
         )
-        $reader = New-Object System.IO.StreamReader($handle, [System.Text.Encoding]::UTF8, $true)
+        $reader = [System.IO.StreamReader]::new($handle, [System.Text.Encoding]::UTF8, $true)
         return $reader.ReadToEnd()
     } catch [System.IO.IOException] {
         return ""
