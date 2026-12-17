@@ -3,6 +3,7 @@ import os, re, time, statistics
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 import httpx
+import reverse_bridge
 from mcp.server.fastmcp import FastMCP
 from starlette.responses import JSONResponse
 from starlette.requests import Request
@@ -18,7 +19,18 @@ app=FastMCP("Eastmoney A-share Market Data",
 
 @app.custom_route("/health",methods=["GET"])
 async def health(_: Request):
-    return JSONResponse({"status":"ok","feed":"not_checked","service":"Eastmoney A-share Market Data"})
+    return JSONResponse({"status":"ok","feed":"not_checked",
+        "local_outbound_enabled":reverse_bridge.token_configured(),
+        "local_pc_connected":reverse_bridge.broker.connected(),
+        "service":"Eastmoney A-share Market Data"})
+
+@app.custom_route("/relay/poll",methods=["GET"])
+async def relay_poll(request: Request):
+    return await reverse_bridge.route_poll(request)
+
+@app.custom_route("/relay/result",methods=["POST"])
+async def relay_result(request: Request):
+    return await reverse_bridge.route_result(request)
 
 def market(code: str):
     v=str(code).strip().upper()
@@ -45,6 +57,8 @@ def fetch(host,path,params):
     else:
         raise ValueError("未允许的行情域名")
     params = {**params, "ut": "bd1d9ddb04089700cf9c27f6f7426281"}
+    if reverse_bridge.token_configured():
+        return reverse_bridge.fetch_on_local(host,params)
     cn_url = os.getenv("CN_RELAY_BASE_URL", "").strip().rstrip("/")
     if cn_url:
         from urllib.parse import urlsplit
