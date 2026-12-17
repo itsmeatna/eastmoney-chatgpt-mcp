@@ -107,8 +107,11 @@ def main():
     if len(os.getenv("CN_RELAY_TOKEN",""))<24:
         raise RuntimeError("Missing CN_RELAY_TOKEN, use random 24+ chars")
     port=int(os.getenv("PORT","8080"))
-    print("Domestic quote relay listening on",port,flush=True)
-    ThreadingHTTPServer(("0.0.0.0",port),Handler).serve_forever()
+    host=os.getenv("BIND_HOST","127.0.0.1")
+    if host not in ("127.0.0.1","0.0.0.0"):
+        raise RuntimeError("BIND_HOST must be 127.0.0.1 or 0.0.0.0")
+    print("Domestic quote relay listening on",host,port,flush=True)
+    ThreadingHTTPServer((host,port),Handler).serve_forever()
 
 if __name__=="__main__":
     main()
